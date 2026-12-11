@@ -81,6 +81,11 @@ html.standalone header{padding-top:calc(max(env(safe-area-inset-top), 24px) + 24
 
 /* ---------- grille ---------- */
 main{max-width:1240px;margin:0 auto;padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
+/* onglet En vol : une seule colonne, sans les cartes de préparation */
+main.solo{grid-template-columns:minmax(0,1fr);max-width:900px}
+aside[hidden]{display:none}
+#envol.zpm .vq,#envol:not(.zpm) .vz{display:none}
+.vinfo{font-size:13.5px;color:var(--ink2);margin:10px 0 0;line-height:1.45}.vinfo b{color:var(--ink)}
 @media (max-width:1060px){main{grid-template-columns:340px minmax(0,1fr)}.ld{grid-template-columns:minmax(0,1fr) 110px 22px;gap:6px}.ld .box input{font-size:16px}}
 @media (max-width:780px){main{grid-template-columns:1fr}}
 @media (max-width:600px){main{padding:12px 12px calc(20px + env(safe-area-inset-bottom));gap:12px}.ld{grid-template-columns:minmax(0,1fr) 110px 22px}}
@@ -302,6 +307,7 @@ body{isolation:isolate}
       <button role="tab" data-tab="n" aria-selected="true">Performances normales</button>
       <button role="tab" data-tab="p" aria-selected="false">Performances pannes</button>
       <button role="tab" data-tab="m" aria-selected="false">Simulation</button>
+      <button role="tab" data-tab="v" aria-selected="false">En vol</button>
     </div>
   </div>
 </header>
@@ -346,6 +352,23 @@ body{isolation:isolate}
   </aside>
 
   <div>
+  <section class="card" id="envol" hidden>
+    <h2>Position actuelle</h2>
+    <div class="sg zpmode" id="v-mode" role="group" aria-label="Saisie de l’altitude en vol"><button type="button" data-m="qnh">QNH + altitude</button><button type="button" data-m="zp">Altitude pression Zp</button></div>
+    <div class="grid4">
+      <div class="f vq"><label for="v-qnh">QNH</label><div class="box"><input id="v-qnh" inputmode="decimal" placeholder="1013"><em>hPa</em></div></div>
+      <div class="f vq"><label for="v-alt">Altitude</label><div class="box"><input id="v-alt" inputmode="decimal" placeholder="—"><em>ft</em></div></div>
+      <div class="f vz"><label for="v-zp">Altitude pression Zp</label><div class="box"><input id="v-zp" inputmode="decimal" placeholder="—"><em>ft</em></div></div>
+      <div class="f"><label for="v-temp">Température θs</label><div class="box"><input id="v-temp" inputmode="decimal" placeholder="—"><em>°C</em></div></div>
+      <div class="f"><label for="v-carb">Carburant restant</label><div class="box"><input id="v-carb" inputmode="decimal" placeholder="—"><em>kg</em></div></div>
+    </div>
+    <p class="vinfo" id="v-info"></p>
+    <h2 style="margin-top:16px">Zone de poser · BI HES</h2>
+    <div class="grid4">
+      <div class="f"><label for="v-zalt" id="v-zalt-l">Altitude de la zone</label><div class="box"><input id="v-zalt" inputmode="decimal" placeholder="—"><em>ft</em></div></div>
+      <div class="f"><label for="v-ztemp">Température θs zone</label><div class="box"><input id="v-ztemp" inputmode="decimal" placeholder="estimée"><em>°C</em></div></div>
+    </div>
+  </section>
   <section class="card" id="mission" hidden>
     <h2>Trajet</h2>
     <div class="grid4">
@@ -1686,6 +1709,15 @@ function renderZpMode(){const zp=!!st.zpMode;document.documentElement.classList.
   $('#m-alt-l').textContent=zp?'Altitude pression Zp':'Altitude'}
 $('#zpmode').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{st.zpMode=b.dataset.m==='zp';save();renderZpMode();calc()}));
 renderZpMode();
+// en vol : Zp et θs lues à bord, carburant restant (la masse actuelle s'en déduit)
+// altitude en vol : QNH + altitude altimètre (défaut), ou altitude pression directe ; zone de poser pour le BI HES
+st.vol=Object.assign({mode:'qnh',qnh:'',alt:'',zp:'',temp:'',carb:'',zalt:'',ztemp:''},st.vol||{});
+['qnh','alt','zp','temp','carb','zalt','ztemp'].forEach(k=>{const el=$('#v-'+k);el.value=st.vol[k];el.addEventListener('input',()=>{st.vol[k]=el.value;save();calc()})});
+function renderVolMode(){const zp=st.vol.mode==='zp';$('#envol').classList.toggle('zpm',zp);
+  $('#v-mode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.m==='zp')===zp)));
+  $('#v-zalt-l').textContent=zp?'Zp de la zone':'Altitude de la zone'}
+$('#v-mode').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{st.vol.mode=b.dataset.m;save();renderVolMode();calc()}));
+renderVolMode();
 st.mis=Object.assign({dist:'',gs:'',conso:'',res:'',alt:'',temp:'',qnh:'',bras:''},st.mis||{});
 if(st.mis.res===undefined||st.mis.res==='')st.mis.res='160'; // réserve par défaut 160 kg, modifiable
 ['dist','gs','res','alt','temp','qnh'].forEach(k=>{const el=$('#m-'+k);el.value=st.mis[k];el.addEventListener('input',()=>{st.mis[k]=el.value;save();calc()})});
@@ -1738,7 +1770,8 @@ if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)docume
 
 // ---------------- onglets ----------------
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{st.tab=b.dataset.tab;save();tabs();calc();window.scrollTo({top:0})}));
-function tabs(){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===st.tab)));$('#mission').hidden=st.tab!=='m';$('#condTitle').textContent=st.tab==='m'?'Terrain de départ':'Conditions';const v=$('#vent').closest('.f');if(v)v.style.visibility=st.tab==='m'?'hidden':''}
+function tabs(){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===st.tab)));$('#mission').hidden=st.tab!=='m';
+  const vol=st.tab==='v';$('#envol').hidden=!vol;document.querySelector('aside').hidden=vol;document.querySelector('main').classList.toggle('solo',vol);$('#condTitle').textContent=st.tab==='m'?'Terrain de départ':'Conditions';const v=$('#vent').closest('.f');if(v)v.style.visibility=st.tab==='m'?'hidden':''}
 tabs();
 
 // ---------------- masse à vide (saisie avant chaque vol) ----------------
@@ -1929,6 +1962,7 @@ function calc(){
   $('#o-m').innerHTML=M>0?fr(M)+'<small>kg</small>':'—';
 
   const PEN=Options.penalites(st.opts);
+  if(st.tab==='v'){envolCalc({M,PEN,C});return}
   const miss=[];
   if(!(num(ac.mv)>0))miss.push('masse à vide (carte Appareil)');
   if(zpM){if(!isFinite(num(st.zp)))miss.push('altitude pression Zp')}else{if(!isFinite(qnh))miss.push('QNH');if(!isFinite(alt))miss.push('altitude terrain')}
@@ -2163,6 +2197,77 @@ function missionCalc({T,Zp,qnh,M,C,PEN,common,R,horsTile}){
 
 // ---------------- abaques ----------------
 let CTX=null;
+// ---------------- en vol : tenue du palier sur 1 GTM à l'instant présent (5.1 fig 16) ----------------
+// Mêmes règles que l'onglet Performances normales : cible +50 ft/min (procédure exploitant) après pénalités
+// des optionnels, θs +5 °C si EAP fermées ; la masse actuelle = masse au décollage − carburant consommé.
+function envolCalc({M,PEN,C}){
+  const R=$('#results'),v=st.vol,zpM=v.mode==='zp',qnh=isFinite(num(v.qnh))?num(v.qnh):NaN,T=num(v.temp),Fr=num(v.carb);
+  const Zp=zpM?num(v.zp):Carton.zpFromQnh(num(v.alt),qnh);
+  const cl=st.lines.find(l=>l.type==='carb'),F0=cl&&num(cl.kg)>0?num(cl.kg):0;
+  const Ma=isFinite(Fr)?M-F0+Fr:M;
+  $('#v-info').innerHTML=M>0?`Masse actuelle <b>${fr(Ma)} kg</b> = masse au décollage ${fr(M)} kg`+(isFinite(Fr)?` − carburant consommé ${fr(F0-Fr)} kg (${fr(F0)} → ${fr(Fr)} kg)`:' (carburant restant non saisi : carburant au décollage retenu)')+'. Le chargement se règle dans l’onglet Performances normales.':'';
+  const miss=[];
+  if(!(num(st.mv)>0))miss.push('masse à vide (onglet Performances normales, carte Appareil)');
+  if(zpM){if(!isFinite(num(v.zp)))miss.push('altitude pression Zp actuelle')}
+  else{if(!isFinite(qnh))miss.push('QNH');if(!isFinite(num(v.alt)))miss.push('altitude actuelle')}
+  if(!isFinite(T))miss.push('température θs actuelle');
+  if(miss.length||!(M>0)){R.innerHTML=`<div class="card empty"><b style="color:var(--ink)">Il manque :</b><br>${miss.map(esc).join('<br>')}</div>`;CTX=null;return}
+  const al=[];
+  if(isFinite(Fr)&&Fr>F0)al.push(['Carburant restant supérieur au carburant du décollage ('+fr(F0)+' kg) : vérifier la saisie du chargement.','ko']);
+  if(isFinite(Fr)&&Fr<0)al.push(['Carburant restant négatif : vérifier la saisie.','ko']);
+  const dTc=PEN.pannes.dTclimb,pen=PEN.pannes.vzVyPen,Tc=T+dTc,CIBLE=50;
+  const zs=Carton.zsigma(T,Zp,[]),Vy=70-zs;
+  const r=Fig16.vzVy(Tc,Zp,Ma),nr=Fig16.niveauRetablissement(T,Zp,Ma,dTc,pen,CIBLE);
+  const penTxt=(dTc?' · θs +'+dTc+' °C (EAP)':'')+(pen?' · −'+pen+' ft/min (optionnels)':'');
+  // masse maxi tenant +CIBLE ft/min ici (Vz décroît quand la masse augmente)
+  const f=m=>{const q=Fig16.vzVy(Tc,Zp,m);return q.dessous?-Infinity:(q.dessus?Infinity:(q.hors?null:q.vz-pen))};
+  let mmax=null,mInfo='';
+  {const a=f(5000),b=f(9000);
+   if(b!==null&&b>=CIBLE){mmax=9000;mInfo='sup'}
+   else if(a===null||a<CIBLE){mInfo=a===null?'hors':'inf'}
+   else{let lo=5000,hi=9000;while(hi-lo>5){const c=(lo+hi)/2,w=f(c);if(w!==null&&w>=CIBLE)lo=c;else hi=c}mmax=Math.floor(lo/10)*10}}
+  // verdict
+  let tenu=null,vz=null;
+  if(r.dessus)tenu=true;else if(r.dessous)tenu=false;else if(!r.hors){vz=Math.round(r.vz-pen);tenu=vz>=CIBLE}
+  const conso=num(st.conso),hm=mn=>{mn=Math.ceil(mn);return mn<60?mn+' min':Math.floor(mn/60)+' h '+String(mn%60).padStart(2,'0')};
+  const zFl=z=>z>0?'FL '+String(Math.floor(z/100)).padStart(3,'0'):'';
+  const verdict=tenu===null?tile({l:'Palier sur 1 GTM à Zp '+fr(Zp)+' ft',v:'—',state:'na',status:pill('na','Hors abaque'),ref:esc(r.hors)+' · 5.1 fig 16',chart:'vz16'}):
+    tile({l:'Palier sur 1 GTM à Zp '+fr(Zp)+' ft · '+fr(Ma)+' kg',v:tenu?'TENU':'NON TENU',big:true,chart:'vz16',state:tenu?'ok':'ko',
+      status:pill(tenu?'ok':(vz!==null&&vz>=0?'wn':'ko'),r.dessus?'Vz > 1500 ft/min':r.dessous?'Vz < −500 ft/min':(vz>=0?'+':'−')+fr(Math.abs(vz))+' ft/min à Vy '+(tenu?'≥':'<')+' +'+CIBLE),
+      ref:'5.1 fig 16 · θs '+fr(Tc)+' °C'+penTxt});
+  const vzT=r.hors&&!r.dessus&&!r.dessous?'':tile({l:'Vz à Vy · 1 GTM en panne',v:r.dessus?'&gt; 1500':r.dessous?'&lt; −500':(vz<0?'−':'')+fr(Math.abs(vz)),u:'ft/min',chart:'vz16',state:tenu?'ok':(vz!==null&&vz>=0?'wn':'ko'),
+      status:vz!==null?pill('na','Pente '+(vz<0?'−':'')+fr(Math.abs(vz/(Vy*6076.12/60)*100),1)+' % à Vy '+fr(Vy,1)+' kt'):'',ref:'Vy = 70 kt − 1 kt / 1000 ft d’altitude densité'});
+  const nrT=(()=>{const l='Niveau de rétablissement · +'+CIBLE+' ft/min',ref='θs actuelle −1,98 °C / 1000 ft'+penTxt;
+    if(nr.borne==='inf')return tile({l,v:'—',chart:'plaf',state:'ko',status:pill('ko','+'+CIBLE+' ft/min jamais atteint sur l’abaque'),ref});
+    if(nr.hors)return horsTileV(l,nr.hors,'plaf');
+    const z=Math.floor(nr.Zp/100)*100,d=z-Zp;
+    return tile({l,v:(nr.borne==='sup'?'≥ ':'')+fr(z),u:'ft',chart:'plaf',state:d>=0?'ok':'ko',status:pill(d>=0?'ok':'ko',(d>=0?'Marge +':'Redescendre de ')+fr(Math.abs(d))+' ft'+(zFl(z)?' · '+zFl(z):'')),ref:ref+(nr.borne==='sup'?' · au-delà : '+esc(nr.limite):'')})})();
+  const mT=(()=>{const l='Masse maxi pour tenir le palier ici',ref='Zp '+fr(Zp)+' ft · θs '+fr(Tc)+' °C · +'+CIBLE+' ft/min'+penTxt;
+    if(mInfo==='hors')return horsTileV(l,'masse hors des courbes de la fig 16 à ces conditions',null);
+    if(mInfo==='inf')return tile({l,v:'&lt; 5000',u:'kg',state:'ko',status:pill('ko','Palier impossible à toutes les masses de l’abaque'),ref});
+    const g=mmax-Ma;let st2=g>=0?'ok':'ko',s=g>=0?'Marge +'+fr(g)+' kg':'Excès '+fr(-g)+' kg';
+    if(g<0&&conso>0)s+=' · tenu dans '+hm(-g/conso*60)+' de vol';
+    return tile({l,v:(mInfo==='sup'?'≥ ':'')+fr(mmax),u:'kg',state:st2,status:pill(st2,s),ref})})();
+  // zone de poser : BI HES (5.1 fig 9 ; SUP.15 fig 2 avec charge à l'élingue) comparé à la masse actuelle.
+  // θs zone non saisie : estimée depuis la θs actuelle avec le gradient standard (−1,98 °C / 1000 ft).
+  const za=num(v.zalt);let hz=null,hesT='';
+  if(!isFinite(za))hesT=`<div class="card empty" style="font-size:13.5px">Saisir l’altitude de la zone de poser pour le BI HES.</div>`;
+  else{
+    const Zpz=zpM?za:Carton.zpFromQnh(za,qnh),est=!isFinite(num(v.ztemp)),Tz=est?T+1.98*(Zp-Zpz)/1000:num(v.ztemp);
+    const ext=!!(C&&C.ext),fig=ext?'sup15':'fig9',mmx=ext?Perf.MMAX_EXT:Perf.MMAX,pn=PEN.normal,Th=Tz+pn.dThover;
+    const s=Perf.masseStatio(fig,Th,Zpz);
+    hz={Zp:Zpz,Tz,Th,ext,mmax:mmx,hors:s.hors};
+    const l='BI HES sur la zone · '+fr(Ma)+' kg',ref=(ext?'SUP.15 fig 2':'5.1 fig 9')+' · Zp '+fr(Zpz)+' ft · θs '+fr(Tz,est?1:0)+' °C'+(est?' (estimée)':'')+(pn.fHover<1?' · −2 % (EAP)':'')+(pn.dThover?' · θs +'+pn.dThover+' °C (DDJ)':'');
+    if(s.hors)hesT=tile({l,v:'—',state:'na',status:pill('na','Hors abaque'),ref:esc(s.hors)+' · '+ref,chart:'volhes'});
+    else{const m=Math.min(s.brut*pn.fHover,mmx),mf=floor10(m),g=mf-Ma;Object.assign(hz,{brut:s.brut,sup:s.sup&&s.brut*pn.fHover<mmx,masse:mf,lim:s.brut*pn.fHover>=mmx});
+      let txt=g>=0?'Poser en HES possible · marge +'+fr(g)+' kg':'Excès '+fr(-g)+' kg';if(g<0&&conso>0)txt+=' · possible dans '+hm(-g/conso*60)+' de vol';
+      hesT=tile({l,v:(hz.sup?'≥ ':'')+fr(mf),u:'kg',big:true,chart:'volhes',state:g>=0?'ok':'ko',status:pill(g>=0?'ok':'ko',txt),ref:ref+(hz.lim?' · limitée à '+fr(mmx)+' kg':'')})}
+  }
+  R.innerHTML=alerts(al)+`<div class="tiles big">${verdict}</div><div class="sec">Détail · 5.1 fig 16 · régime intermédiaire d’urgence</div><div class="tiles">${vzT}${nrT}${mT}</div>`+
+    `<div class="sec">Zone de poser · BI HES</div><div class="tiles big">${hesT}</div>`;
+  CTX={envol:true,T,Zp,M:Ma,PEN,c16:{v16:r,nr,Tc,dTc,pen,cible:CIBLE,Vy},hz};bindCharts();
+}
+function horsTileV(l,why,chart){return tile({l,v:'—',state:'na',status:pill('na','Hors abaque'),ref:esc(why)+' · 5.1 fig 16',chart})}
 function bindCharts(){document.querySelectorAll('#results [data-chart]').forEach(el=>{el.addEventListener('click',()=>openChart(el.dataset.chart));el.addEventListener('keydown',e=>{if(e.key==='Enter')openChart(el.dataset.chart)})})}
 // Titres des abaques tels qu'imprimés dans le cartouche du PMV (édition du 17/07/2025)
 const FIG_TITLES={
@@ -2235,15 +2340,18 @@ function openChart(k){
       svgs=[V.vsdCatA(vs,N.catA.Tc,Zp)];cap=`θs ${fr(N.catA.Tc)} °C, Zp ${f0(Zp)} ft, masse ${f0(M)} kg : ${vs.brut<45?'lecture sous 45 kt → <b>VSD mini 45 kt</b>':'<b>VSD '+fr(vs.brut,1)+' kt</b>'}.${vs.bord?' Hors abaque du côté favorable ('+esc(vs.bord)+') : la VSD réelle est plus faible que la lecture au bord, la valeur mini du manuel s’applique.':''}`;break}
     case 'vz14':{title='Vz à Vy · 2 GTM · 5.1 fig 14';const c=CTX.c14,r=c.v14;if(r.hors&&!r.dessus){horsCap(r.hors,'v14');break}
       const vv=r.dessus?2000:r.vz;svgs=[V.vz('v14',c.Tc,Zp,r.x,vv,r.dessus?'Vz > ':'Vz ')];
-      cap=r.dessus?`Le cheminement sort par le bas de l’échelle : <b>Vz supérieure à 2 000 ft/min</b>.`:`θs ${fr(c.Tc)} °C${c.dTc?' (θs terrain + '+c.dTc+' °C, EAP)':''}, Zp ${f0(Zp)} ft, masse ${f0(M)} kg : <b>${f0(r.vz)} ft/min</b>${c.pen?' − '+c.pen+' ft/min (optionnels) → <b>'+f0(r.vz-c.pen)+' ft/min</b>':''}. Pente à Vy ${fr(c.Vy,1)} kt (Vp) : <b>${fr((r.vz-c.pen)/(c.Vy*6076.12/60)*100,1)} %</b>, ${f0((r.vz-c.pen)/c.Vy*60)} ft/NM (trajectoire air, vent nul).`;break}
+      cap=r.dessus?`Le cheminement sort par le bas de l’échelle : <b>Vz supérieure à 2 000 ft/min</b>.`:`θs ${fr(c.Tc)} °C${c.dTc?' (θs '+(CTX.envol?'actuelle':'terrain')+' + '+c.dTc+' °C, EAP)':''}, Zp ${f0(Zp)} ft, masse ${f0(M)} kg : <b>${f0(r.vz)} ft/min</b>${c.pen?' − '+c.pen+' ft/min (optionnels) → <b>'+f0(r.vz-c.pen)+' ft/min</b>':''}. Pente à Vy ${fr(c.Vy,1)} kt (Vp) : <b>${fr((r.vz-c.pen)/(c.Vy*6076.12/60)*100,1)} %</b>, ${f0((r.vz-c.pen)/c.Vy*60)} ft/NM (trajectoire air, vent nul).`;break}
+    case 'volhes':{const h=CTX.hz,im=h.ext?'s15':'f9';title='BI HES · zone de poser · '+(h.ext?'SUP.15 fig 2':'5.1 fig 9');if(h.hors){horsCap(h.hors,im);break}
+      svgs=[V.hover(im,h.Th,h.Zp,h.brut,M,h.sup)];
+      cap=`Courbe θs ${fr(h.Th,1)} °C, lecture à Zp ${f0(h.Zp)} ft : <b>${h.sup?'≥ ':''}${f0(h.brut)} kg</b>${pct(PEN.normal.fHover)} → <b>${f0(h.masse)} kg</b>${h.lim?' (limitée à '+f0(h.mmax)+' kg)':''}. Trait vert : masse actuelle ${f0(M)} kg.`;break}
     case 'vz16':{title='Vz à Vy · 1 GTM en panne · 5.1 fig 16';const c=CTX.c16,r=c.v16;if(r.hors){horsCap(r.hors,'v16');break}
       svgs=[V.vz('v16',c.Tc,Zp,r.x,r.vz,'Vz ')];
-      cap=`θs ${fr(c.Tc)} °C${c.dTc?' (θs terrain + '+c.dTc+' °C, EAP)':''}, Zp ${f0(Zp)} ft, masse ${f0(M)} kg : <b>${f0(r.vz)} ft/min</b>${c.pen?' − '+c.pen+' ft/min (optionnels) → <b>'+f0(r.vz-c.pen)+' ft/min</b>':''}. Pente à Vy ${fr(c.Vy,1)} kt (Vp) : <b>${fr((r.vz-c.pen)/(c.Vy*6076.12/60)*100,1)} %</b>, ${f0((r.vz-c.pen)/c.Vy*60)} ft/NM (trajectoire air, vent nul).`;break}
+      cap=`θs ${fr(c.Tc)} °C${c.dTc?' (θs '+(CTX.envol?'actuelle':'terrain')+' + '+c.dTc+' °C, EAP)':''}, Zp ${f0(Zp)} ft, masse ${f0(M)} kg : <b>${f0(r.vz)} ft/min</b>${c.pen?' − '+c.pen+' ft/min (optionnels) → <b>'+f0(r.vz-c.pen)+' ft/min</b>':''}. Pente à Vy ${fr(c.Vy,1)} kt (Vp) : <b>${fr((r.vz-c.pen)/(c.Vy*6076.12/60)*100,1)} %</b>, ${f0((r.vz-c.pen)/c.Vy*60)} ft/NM (trajectoire air, vent nul).`;break}
     case 'plaf':{title='Niveau de rétablissement · 5.1 fig 16';const c=CTX.c16,n=c.nr;if(!isFinite(n.Zp)){horsCap(n.hors||'hors abaque','v16');break}
       const r=Fig16.vzVy(n.T,n.Zp,M);if(r.hors){horsCap(r.hors,'v16');break}
       svgs=[V.vz('v16',n.T,n.Zp,r.x,r.vz,'Vz ')];
       cap=n.borne==='inf'?`La Vz à Vy reste sous +${c.cible} ft/min${c.pen?' (après −'+c.pen+' ft/min des optionnels)':''} dès le bas de l’abaque : <b>pas de palier tenu à +${c.cible} ft/min</b>.`:
-        `Altitude où la Vz à Vy sur 1 GTM vaut +${c.cible} ft/min (procédure exploitant)${c.pen?' après −'+c.pen+' ft/min (optionnels), soit '+(c.cible+c.pen)+' ft/min lus sur l’abaque':''}, à ${f0(M)} kg, θs suivant le gradient standard depuis le terrain (${fr(T)} °C à ${f0(Zp)} ft${c.dTc?', +'+c.dTc+' °C EAP':''}) : <b>Zp ${n.borne==='sup'?'≥ ':''}${f0(Math.floor(n.Zp/100)*100)} ft</b>, θs ${fr(n.T,1)} °C.${n.borne==='sup'?' Au-delà : '+esc(n.limite)+'. La valeur réelle est au moins égale.':''}`;break}
+        `Altitude où la Vz à Vy sur 1 GTM vaut +${c.cible} ft/min (procédure exploitant)${c.pen?' après −'+c.pen+' ft/min (optionnels), soit '+(c.cible+c.pen)+' ft/min lus sur l’abaque':''}, à ${f0(M)} kg, θs suivant le gradient standard depuis ${CTX.envol?'la position actuelle':'le terrain'} (${fr(T)} °C à ${f0(Zp)} ft${c.dTc?', +'+c.dTc+' °C EAP':''}) : <b>Zp ${n.borne==='sup'?'≥ ':''}${f0(Math.floor(n.Zp/100)*100)} ft</b>, θs ${fr(n.T,1)} °C.${n.borne==='sup'?' Au-delà : '+esc(n.limite)+'. La valeur réelle est au moins égale.':''}`;break}
     case 'hesExt':{title='HES avec charge externe · SUP.15 fig 2';const r=N.hesExt;if(r.hors){horsCap(r.hors,'s15');break}
       svgs=[V.hover('s15',N.Thover,Zp,r.brut,M,r.sup)];
       cap=`Courbe θs ${fr(N.Thover)} °C interpolée entre les courbes imprimées (pointillés orange), lecture à Zp ${f0(Zp)} ft : <b>${r.sup?'≥ ':''}${f0(r.brut)} kg</b>${pct(PEN.normal.fHover)} → ${r.limiteeMmax?'limitée à 9 350 kg':'<b>'+f0(Math.floor(r.masse/10)*10)+' kg</b>'}. Trait vert : masse actuelle avec la charge ${f0(M)} kg.`;break}
