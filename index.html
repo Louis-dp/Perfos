@@ -360,8 +360,9 @@ body{isolation:isolate}
       <div class="f vq"><label for="v-alt">Altitude</label><div class="box"><input id="v-alt" inputmode="decimal" placeholder="—"><em>ft</em></div></div>
       <div class="f vz"><label for="v-zp">Altitude pression Zp</label><div class="box"><input id="v-zp" inputmode="decimal" placeholder="—"><em>ft</em></div></div>
       <div class="f"><label for="v-temp">Température θs</label><div class="box"><input id="v-temp" inputmode="decimal" placeholder="—"><em>°C</em></div></div>
-      <div class="f"><label for="v-carb">Carburant restant</label><div class="box"><input id="v-carb" inputmode="decimal" placeholder="—"><em>kg</em></div></div>
+      <div class="f"><label for="v-masse">Masse actuelle</label><div class="box"><input id="v-masse" inputmode="decimal" placeholder="—"><em>kg</em></div></div>
     </div>
+    <div id="v-ext"></div>
     <p class="vinfo" id="v-info"></p>
     <h2 style="margin-top:16px">Zone de poser · BI HES</h2>
     <div class="grid4">
@@ -1711,8 +1712,9 @@ $('#zpmode').querySelectorAll('button').forEach(b=>b.addEventListener('click',()
 renderZpMode();
 // en vol : Zp et θs lues à bord, carburant restant (la masse actuelle s'en déduit)
 // altitude en vol : QNH + altitude altimètre (défaut), ou altitude pression directe ; zone de poser pour le BI HES
-st.vol=Object.assign({mode:'qnh',qnh:'',alt:'',zp:'',temp:'',carb:'',zalt:'',ztemp:''},st.vol||{});
-['qnh','alt','zp','temp','carb','zalt','ztemp'].forEach(k=>{const el=$('#v-'+k);el.value=st.vol[k];el.addEventListener('input',()=>{st.vol[k]=el.value;save();calc()})});
+// masse actuelle lue à bord : l'onglet En vol ne dépend pas du chargement des autres onglets
+st.vol=Object.assign({mode:'qnh',qnh:'',alt:'',zp:'',temp:'',masse:'',zalt:'',ztemp:''},st.vol||{});delete st.vol.carb;
+['qnh','alt','zp','temp','masse','zalt','ztemp'].forEach(k=>{const el=$('#v-'+k);el.value=st.vol[k];el.addEventListener('input',()=>{st.vol[k]=el.value;save();calc()})});
 function renderVolMode(){const zp=st.vol.mode==='zp';$('#envol').classList.toggle('zpm',zp);
   $('#v-mode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.m==='zp')===zp)));
   $('#v-zalt-l').textContent=zp?'Zp de la zone':'Altitude de la zone'}
@@ -1728,6 +1730,14 @@ function renderMisExt(){const on=!!st.mis.elingue;
   $('#m-ext').innerHTML=caseOpt(on,'Charge à l’élingue','SUP.15','Charge utile au crochet · HES avec charge externe (fig 2), 9350 kg maxi · charge ≤ 3000 kg');
   $('#m-ext input').addEventListener('change',e=>{st.mis.elingue=e.target.checked;save();renderMisExt();calc()})}
 renderMisExt();
+// en vol : charge à l'élingue (SUP.15). La masse actuelle saisie est la masse totale, charge comprise ;
+// la masse de la charge (affichée au FDS) est facultative et sert aux limites 3000 kg / 9000 kg sans charge.
+function renderVolExt(){const on=!!st.vol.ext;
+  $('#v-ext').innerHTML=caseOpt(on,'Charge à l’élingue','SUP.15','Masse actuelle saisie charge comprise · HES avec charge externe (fig 2), 9350 kg maxi')+
+    (on?`<div class="grid4" style="margin-top:8px"><div class="f"><label for="v-charge">Masse de la charge</label><div class="box"><input id="v-charge" inputmode="decimal" placeholder="facultatif" value="${esc(st.vol.charge||'')}"><em>kg</em></div></div></div>`:'');
+  $('#v-ext input[type=checkbox]').addEventListener('change',e=>{st.vol.ext=e.target.checked;save();renderVolExt();calc()});
+  const ch=$('#v-charge');if(ch)ch.addEventListener('input',()=>{st.vol.charge=ch.value;save();calc()})}
+renderVolExt();
 
 // ---------------- pavé numérique (tablette) ----------------
 // Sur écran tactile : les champs numériques n'ouvrent pas le clavier iPad mais ce pavé ;
@@ -2201,20 +2211,28 @@ let CTX=null;
 // Mêmes règles que l'onglet Performances normales : cible +50 ft/min (procédure exploitant) après pénalités
 // des optionnels, θs +5 °C si EAP fermées ; la masse actuelle = masse au décollage − carburant consommé.
 function envolCalc({M,PEN,C}){
-  const R=$('#results'),v=st.vol,zpM=v.mode==='zp',qnh=isFinite(num(v.qnh))?num(v.qnh):NaN,T=num(v.temp),Fr=num(v.carb);
+  const R=$('#results'),v=st.vol,zpM=v.mode==='zp',qnh=isFinite(num(v.qnh))?num(v.qnh):NaN,T=num(v.temp),Ma=num(v.masse);
   const Zp=zpM?num(v.zp):Carton.zpFromQnh(num(v.alt),qnh);
-  const cl=st.lines.find(l=>l.type==='carb'),F0=cl&&num(cl.kg)>0?num(cl.kg):0;
-  const Ma=isFinite(Fr)?M-F0+Fr:M;
-  $('#v-info').innerHTML=M>0?`Masse actuelle <b>${fr(Ma)} kg</b> = masse au décollage ${fr(M)} kg`+(isFinite(Fr)?` − carburant consommé ${fr(F0-Fr)} kg (${fr(F0)} → ${fr(Fr)} kg)`:' (carburant restant non saisi : carburant au décollage retenu)')+'. Le chargement se règle dans l’onglet Performances normales.':'';
+  // optionnels pris en compte (réglés dans l'onglet Performances normales, carte Optionnels)
+  const opt=Options.OPTIONS.filter(o=>st.opts[o.id]).map(o=>o.nom.split(' –')[0].split(' (')[0]);
+  $('#v-info').innerHTML='Optionnels pris en compte : <b>'+(opt.length?esc(opt.join(', ')):'aucun')+'</b> (à régler dans l’onglet Performances normales).';
   const miss=[];
-  if(!(num(st.mv)>0))miss.push('masse à vide (onglet Performances normales, carte Appareil)');
   if(zpM){if(!isFinite(num(v.zp)))miss.push('altitude pression Zp actuelle')}
   else{if(!isFinite(qnh))miss.push('QNH');if(!isFinite(num(v.alt)))miss.push('altitude actuelle')}
   if(!isFinite(T))miss.push('température θs actuelle');
-  if(miss.length||!(M>0)){R.innerHTML=`<div class="card empty"><b style="color:var(--ink)">Il manque :</b><br>${miss.map(esc).join('<br>')}</div>`;CTX=null;return}
+  if(!(Ma>0))miss.push('masse actuelle');
+  if(miss.length){R.innerHTML=`<div class="card empty"><b style="color:var(--ink)">Il manque :</b><br>${miss.map(esc).join('<br>')}</div>`;CTX=null;return}
   const al=[];
-  if(isFinite(Fr)&&Fr>F0)al.push(['Carburant restant supérieur au carburant du décollage ('+fr(F0)+' kg) : vérifier la saisie du chargement.','ko']);
-  if(isFinite(Fr)&&Fr<0)al.push(['Carburant restant négatif : vérifier la saisie.','ko']);
+  const ext=!!v.ext,chg=ext?num(v.charge):NaN;
+  if(ext){
+    if(Ma>9350)al.push(['Masse totale avec charge externe supérieure à la masse maximale absolue de 9350 kg (SUP.15 §2.2).','ko']);
+    if(chg>3000)al.push(['Charge à l’élingue supérieure à la charge maximale autorisée de 3000 kg (SUP.15 §2.1).','ko']);
+    if(chg>0&&Ma-chg>9000)al.push(['Masse de l’appareil sans la charge ('+fr(Ma-chg)+' kg) supérieure à 9000 kg (SUP.15 §2.2, nota).','ko']);
+    const vmax=Ma>8600?'100 kt':(chg>0?(chg>2000?'110 kt':'125 kt'):'125 kt (charge ≤ 2000 kg) ou 110 kt (> 2000 kg)');
+    al.push(['Charge externe : vitesse maxi '+vmax+' avec une charge compacte (moins si volumineuse), inclinaison maxi 25° (SUP.15 §2.3 et 2.4). Panne d’un GTM : larguer la charge ou se poser avec selon les performances (SUP.15 §3.1).','in']);
+    if(Ma>9000)al.push(['Masse au-delà de 9000 kg : la fig 16 (montée sur 1 GTM) n’a pas de courbe, le palier sur 1 GTM n’est pas calculable avec la charge.','ko']);
+  }else if(Ma>9000)al.push(['Masse actuelle supérieure à 9000 kg : au-delà des courbes de la fig 16 (et de la masse maxi sans charge externe).','ko']);
+  if(Ma<4500)al.push(['Masse actuelle inférieure à la masse minimale en vol de 4500 kg : vérifier la saisie.','ko']);
   const dTc=PEN.pannes.dTclimb,pen=PEN.pannes.vzVyPen,Tc=T+dTc,CIBLE=50;
   const zs=Carton.zsigma(T,Zp,[]),Vy=70-zs;
   const r=Fig16.vzVy(Tc,Zp,Ma),nr=Fig16.niveauRetablissement(T,Zp,Ma,dTc,pen,CIBLE);
@@ -2254,7 +2272,7 @@ function envolCalc({M,PEN,C}){
   if(!isFinite(za))hesT=`<div class="card empty" style="font-size:13.5px">Saisir l’altitude de la zone de poser pour le BI HES.</div>`;
   else{
     const Zpz=zpM?za:Carton.zpFromQnh(za,qnh),est=!isFinite(num(v.ztemp)),Tz=est?T+1.98*(Zp-Zpz)/1000:num(v.ztemp);
-    const ext=!!(C&&C.ext),fig=ext?'sup15':'fig9',mmx=ext?Perf.MMAX_EXT:Perf.MMAX,pn=PEN.normal,Th=Tz+pn.dThover;
+    const fig=ext?'sup15':'fig9',mmx=ext?Perf.MMAX_EXT:Perf.MMAX,pn=PEN.normal,Th=Tz+pn.dThover;
     const s=Perf.masseStatio(fig,Th,Zpz);
     hz={Zp:Zpz,Tz,Th,ext,mmax:mmx,hors:s.hors};
     const l='BI HES sur la zone · '+fr(Ma)+' kg',ref=(ext?'SUP.15 fig 2':'5.1 fig 9')+' · Zp '+fr(Zpz)+' ft · θs '+fr(Tz,est?1:0)+' °C'+(est?' (estimée)':'')+(pn.fHover<1?' · −2 % (EAP)':'')+(pn.dThover?' · θs +'+pn.dThover+' °C (DDJ)':'');
